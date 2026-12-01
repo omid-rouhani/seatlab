@@ -1,0 +1,64 @@
+{
+  "name": "seatlab",
+  "version": "0.1.0",
+  "description": "A workshop booking case study in PostgreSQL concurrency, idempotency, and secure server-side sessions.",
+  "scripts": {
+    "dev:api": "pnpm --filter api start:dev",
+    "dev:web": "pnpm --filter web dev --hostname 127.0.0.1",
+    "build:api": "pnpm --filter api build",
+    "build:web": "pnpm --filter web build",
+    "typecheck": "tsc --project tsconfig.tooling.json && pnpm --filter api exec tsc --noEmit && pnpm --filter web exec next typegen && pnpm --filter web exec tsc --noEmit",
+    "test:unit": "pnpm test:tooling && pnpm --filter api test",
+    "test:e2e": "pnpm --filter api test:e2e",
+    "build": "pnpm -r run build",
+    "prepare": "node .husky/install.mjs",
+    "lint": "pnpm --filter api lint && pnpm --filter web lint",
+    "setup:local": "node scripts/setup-local.mjs",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check:staged": "node scripts/check-staged.mjs",
+    "check:repo": "node scripts/check-repository.mjs",
+    "test:tooling": "node --test scripts/*.test.mjs",
+    "test:browser": "playwright test",
+    "test:browser:report": "playwright show-report reports/browser",
+    "verify": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test:unit && pnpm check:repo",
+    "db:up": "docker compose up --wait --wait-timeout 60 postgres",
+    "db:bootstrap": "docker compose exec -T postgres psql -X -U postgres -d seatlab -f /seatlab/bootstrap.sql",
+    "db:migrate": "pnpm --filter api db:migrate",
+    "db:generate": "pnpm --filter api db:generate",
+    "db:seed": "pnpm --filter api db:seed && pnpm --filter api db:seed-accounts",
+    "db:grant": "docker compose exec -T postgres psql -X -U postgres -d seatlab -f /seatlab/grant-runtime.sql",
+    "db:verify": "docker compose exec -T postgres psql -X -U seatlab_app -d seatlab -f /seatlab/verify-runtime.sql",
+    "db:setup": "pnpm db:up && pnpm db:bootstrap && pnpm db:migrate && pnpm db:seed && pnpm db:grant && pnpm db:verify",
+    "db:stop": "docker compose stop postgres",
+    "db:shell": "docker compose exec postgres psql -X -U seatlab_app -d seatlab",
+    "db:prune-sessions": "docker compose exec -T postgres psql -X -U seatlab_migrator -d seatlab -f /seatlab/prune-expired-sessions.sql",
+    "test:smoke": "k6 run --no-usage-report tests/performance/health-smoke.js"
+  },
+  "license": "UNLICENSED",
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.18.0",
+      "onFail": "download"
+    }
+  },
+  "packageManager": "pnpm@12.18.0",
+  "type": "module",
+  "private": true,
+  "devDependencies": {
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
+    "@playwright/test": "1.65.1",
+    "@types/node": "24.19.2",
+    "@types/pg": "8.23.1",
+    "husky": "9.1.7",
+    "pg": "8.23.1",
+    "prettier": "3.10.1",
+    "typescript": "6.0.3"
+  },
+  "author": "Omid Rouhani",
+  "engines": {
+    "node": ">=26.13.0 <27"
+  }
+}

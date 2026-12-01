@@ -1,0 +1,15 @@
+node_modules
+dist
+.next
+coverage
+reports
+playwright-report
+test-results
+pnpm-lock.yaml
+apps/api/drizzle
+.env
+.env.*
+**/.env
+**/.env.*
+**/next-env.d.ts
+docs/licenses
