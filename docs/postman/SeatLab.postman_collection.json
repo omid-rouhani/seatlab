@@ -1,0 +1,811 @@
+{
+  "info": {
+    "_postman_id": "4f7619cc-bef3-42a1-a5c5-c769e8f12867",
+    "name": "SeatLab API",
+    "schema": "https://schema.postman.com/json/collection/v2.1.0/collection.json",
+    "description": "Import SeatLab.local.postman_environment.json, select it, and set customerAPassword only as a local value. Prepare the database and run the API first. Run requests 00 through 14 in order. Authentication uses the Postman cookie jar: leave Disable cookie jar off. No Auth means no Authorization header; cookies are still sent. POST requests send Origin={{webOrigin}}, matching API WEB_ORIGIN. This collection contains no passwords or tokens. Sign-in is rate-limited to five attempts per minute per account and ten per minute per IP in one API process. A new reservation consumes capacity. Retrying keeps the key and exact payload. Nothing here resets stock. See README.md for copied-cookie revocation checks and browser-security limits."
+  },
+  "auth": {
+    "type": "noauth"
+  },
+  "variable": [
+    {
+      "key": "workshopId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "authenticatedUserId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "reservationKey",
+      "value": "",
+      "type": "string",
+      "description": "Clear only for an intentional NEW logical attempt. Preserve on timeout/retry."
+    },
+    {
+      "key": "reservationActorId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "reservationId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "reservationBody",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "invalidCredentialsBody",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "00. Check API liveness",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/health",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "health"]
+        },
+        "description": "Reports API process liveness. This endpoint does not verify database readiness."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Health returns 200', () => pm.response.to.have.status(200));",
+              "if (pm.response.code === 200) {",
+              "  pm.test('The expected API is running', () => pm.expect(pm.response.json()).to.deep.eql({ status: 'ok', service: 'seatlab-api' }));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "01. Sign in as customer A; cookie jar stores the session",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "{{webOrigin}}",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/auth/sign-in",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "auth", "sign-in"]
+        },
+        "description": "Sign in with the seeded account. The script creates valid JSON even when the password contains a quote or backslash. The raw token stays in the cookie jar; no script copies it into variables or logs.",
+        "body": {
+          "mode": "raw",
+          "raw": "{{signInBody}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": [],
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const email = pm.environment.get('customerAEmail');",
+              "const password = pm.environment.get('customerAPassword');",
+              "if (!email || !password) {",
+              "  console.warn('Select the SeatLab Local environment and fill the LOCAL customerAPassword from your account seed.');",
+              "  pm.execution.skipRequest();",
+              "}",
+              "// Serialize once: quotes and backslashes in a password must remain valid JSON.",
+              "pm.variables.set('signInBody', JSON.stringify({ email, password }));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Sign-in returns 200', () => pm.response.to.have.status(200));",
+              "if (pm.response.code === 200) {",
+              "  const body = pm.response.json();",
+              "  pm.test('Only the public user projection is returned', () => {",
+              "    pm.expect(body).to.have.all.keys('user');",
+              "    pm.expect(body.user).to.have.all.keys('id', 'email', 'displayName');",
+              "    pm.expect(body.user.email).to.eql(pm.environment.get('customerAEmail').trim().toLowerCase());",
+              "  });",
+              "  pm.test('Response sets the configured HttpOnly cookie', () => {",
+              "    const cookie = pm.response.headers.get('Set-Cookie');",
+              "    pm.expect(cookie).to.be.a('string');",
+              "    pm.expect(cookie.startsWith(pm.environment.get('cookieName') + '=')).to.eql(true);",
+              "    pm.expect(cookie.toLowerCase().includes('httponly')).to.eql(true);",
+              "    pm.expect(cookie.toLowerCase().includes('samesite=lax')).to.eql(true);",
+              "    pm.expect(cookie.toLowerCase().includes('path=/')).to.eql(true);",
+              "  });",
+              "  pm.test('Sign-in response is not cacheable', () => pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store'));",
+              "  pm.collectionVariables.set('authenticatedUserId', body.user.id);",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02. Read my authenticated identity",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/auth/me",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "auth", "me"]
+        },
+        "description": "The Postman cookie jar sends the session automatically. Do not add an Authorization header or a manual Cookie header."
+      },
+      "response": [],
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('A stored session authenticates /me', () => pm.response.to.have.status(200));",
+              "if (pm.response.code === 200) {",
+              "  pm.test('The actor matches the signed-in user', () => {",
+              "    pm.expect(pm.response.json().user.id).to.eql(pm.collectionVariables.get('authenticatedUserId'));",
+              "  });",
+              "  pm.test('Reading /me does not rotate the cookie', () => pm.expect(pm.response.headers.has('Set-Cookie')).to.eql(false));",
+              "  pm.test('Identity is not cacheable', () => pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store'));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03. Find the public seeded workshop",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/workshops",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "workshops"]
+        },
+        "description": "Captures postgres-concurrency only when workshopId is blank. The chosen workshop must have a seat for request 04. This is a public read even without a cookie."
+      },
+      "response": [],
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Catalog returns 200', () => pm.response.to.have.status(200));",
+              "if (pm.response.code === 200) {",
+              "  const list = pm.response.json();",
+              "  const wantedId = pm.collectionVariables.get('workshopId');",
+              "  const workshop = wantedId ? list.find((item) => item.id === wantedId) : list.find((item) => item.slug === 'postgres-concurrency');",
+              "  pm.test('The selected workshop exists', () => pm.expect(workshop).to.be.an('object'));",
+              "  if (workshop) pm.collectionVariables.set('workshopId', workshop.id);",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04. Reserve one seat; retain the key on timeout",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "{{webOrigin}}",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{reservationKey}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/workshops/{{workshopId}}/reservations",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "workshops", "{{workshopId}}", "reservations"]
+        },
+        "description": "Generates a key once for a new logical attempt. Send again after a timeout with the same key and body. Clear reservationKey only when deliberately starting another reservation. The API derives actorId from the authenticated session.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"quantity\":1}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": [],
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const actor = pm.collectionVariables.get('authenticatedUserId');",
+              "if (!actor || !pm.collectionVariables.get('workshopId')) {",
+              "  console.warn('Run sign-in, /me and catalog requests first.');",
+              "  pm.execution.skipRequest();",
+              "}",
+              "if (!pm.collectionVariables.get('reservationKey')) {",
+              "  pm.collectionVariables.set('reservationKey', pm.variables.replaceIn('{{$guid}}'));",
+              "  pm.collectionVariables.set('reservationActorId', actor);",
+              "  pm.collectionVariables.unset('reservationId');",
+              "  pm.collectionVariables.unset('reservationBody');",
+              "} else if (pm.collectionVariables.get('reservationActorId') !== actor) {",
+              "  console.warn('This pending attempt belongs to another account. Return to that account to retry it.');",
+              "  pm.execution.skipRequest();",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Reservation returns 201', () => pm.response.to.have.status(201));",
+              "if (pm.response.code === 201) {",
+              "  const body = pm.response.json();",
+              "  pm.test('The receipt matches the request', () => {",
+              "    pm.expect(body.workshopId).to.eql(pm.collectionVariables.get('workshopId'));",
+              "    pm.expect(body.quantity).to.eql(1);",
+              "    pm.expect(body.status).to.eql('reserved');",
+              "  });",
+              "  pm.test('Replay state is explicit', () => {",
+              "    pm.expect(pm.response.headers.get('Idempotency-Replayed')).to.be.oneOf(['false', 'true']);",
+              "  });",
+              "  const previousId = pm.collectionVariables.get('reservationId');",
+              "  if (previousId) pm.test('Retry preserves the original reservation', () => pm.expect(body.id).to.eql(previousId));",
+              "  pm.collectionVariables.set('reservationId', body.id);",
+              "  pm.collectionVariables.set('reservationBody', JSON.stringify(body));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05. Replay the exact logical attempt",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "{{webOrigin}}",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{reservationKey}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/workshops/{{workshopId}}/reservations",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "workshops", "{{workshopId}}", "reservations"]
+        },
+        "description": "The same authenticated actor, key, workshop and quantity must return the stored receipt without consuming another seat.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"quantity\":1}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": [],
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('reservationKey') || !pm.collectionVariables.get('reservationBody')) {",
+              "  console.warn('Run request 04 successfully first; keep that key for the same logical attempt.');",
+              "  pm.execution.skipRequest();",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Replay returns 201', () => pm.response.to.have.status(201));",
+              "if (pm.response.code === 201) {",
+              "  pm.test('The original body is replayed', () => {",
+              "    pm.expect(pm.response.headers.get('Idempotency-Replayed')).to.eql('true');",
+              "    pm.expect(pm.response.json()).to.deep.eql(JSON.parse(pm.collectionVariables.get('reservationBody')));",
+              "  });",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06. Reject a changed payload using the same key",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "{{webOrigin}}",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{reservationKey}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/workshops/{{workshopId}}/reservations",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "workshops", "{{workshopId}}", "reservations"]
+        },
+        "description": "This is an intentional payload mismatch. The earlier receipt remains unchanged.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"quantity\":2}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": [],
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('reservationKey') || !pm.collectionVariables.get('reservationBody')) {",
+              "  console.warn('Run request 04 successfully first; keep that key for the same logical attempt.');",
+              "  pm.execution.skipRequest();",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Changed quantity returns 409', () => pm.response.to.have.status(409));",
+              "if (pm.response.code === 409) {",
+              "  pm.test('The conflict identifies key reuse', () => pm.expect(pm.response.json().code).to.eql('IDEMPOTENCY_KEY_REUSED'));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07. Reject a foreign Origin even with the session cookie",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "https://untrusted.example",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{reservationKey}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/workshops/{{workshopId}}/reservations",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "workshops", "{{workshopId}}", "reservations"]
+        },
+        "description": "Keep the cookie jar enabled. Only Origin differs. Native CSRF protection must reject the request before reservation logic. This is a server-policy test; Postman does not enforce browser SameSite rules.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"quantity\":1}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": [],
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('reservationKey') || !pm.collectionVariables.get('reservationBody')) {",
+              "  console.warn('Run request 04 successfully first; keep that key for the same logical attempt.');",
+              "  pm.execution.skipRequest();",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Foreign-Origin write returns 403', () => pm.response.to.have.status(403));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "08. A blocked cross-origin request did not end my session",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/auth/me",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "auth", "me"]
+        },
+        "description": ""
+      },
+      "response": [],
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('The session is still valid', () => pm.response.to.have.status(200));",
+              "if (pm.response.code === 200) {",
+              "  pm.test('The actor is unchanged', () => pm.expect(pm.response.json().user.id).to.eql(pm.collectionVariables.get('authenticatedUserId')));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "09. Sign out; revoke the server session",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "{{webOrigin}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/auth/sign-out",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "auth", "sign-out"]
+        },
+        "description": "If testing copied-cookie replay manually, first copy seatlab.sid privately from the Cookies manager. Do not put it into the collection, environment, repository or chat. Logout revokes the DB record, not just the client cookie."
+      },
+      "response": [],
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Logout returns 204 with an empty body', () => {",
+              "  pm.response.to.have.status(204);",
+              "  pm.expect(pm.response.text()).to.eql('');",
+              "});",
+              "const cleared = pm.response.headers.get('Set-Cookie');",
+              "if (cleared) pm.test('The browser cookie is expired', () => pm.expect(cleared.toLowerCase()).to.include('max-age=0'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "10. The signed-out cookie jar cannot read /me",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/auth/me",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "auth", "me"]
+        },
+        "description": "Expected 401. For the stronger manual revocation test, reinsert the exact copied OLD cookie using the Cookie Manager and repeat this request: it must still return 401. Then remove that old cookie."
+      },
+      "response": [],
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Signed-out identity returns 401', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "11. A signed-out client cannot reserve or read a stored receipt",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "{{webOrigin}}",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{reservationKey}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/workshops/{{workshopId}}/reservations",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "workshops", "{{workshopId}}", "reservations"]
+        },
+        "description": "Even an existing idempotency key does not authenticate a client. No new reservation is created.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"quantity\":1}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": [],
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('reservationKey') || !pm.collectionVariables.get('reservationBody')) {",
+              "  console.warn('Run request 04 successfully first; keep that key for the same logical attempt.');",
+              "  pm.execution.skipRequest();",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Signed-out reservation returns 401', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "12. Repeated sign-out is still successful",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "{{webOrigin}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/auth/sign-out",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "auth", "sign-out"]
+        },
+        "description": ""
+      },
+      "response": [],
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Repeated logout returns 204', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "13. A wrong password returns the generic authentication error",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "{{webOrigin}}",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/auth/sign-in",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "auth", "sign-in"]
+        },
+        "description": "The account exists, but the password is deliberately invalid. A 429 means the login rate limit was reached; wait before retrying this test.",
+        "body": {
+          "mode": "raw",
+          "raw": "{{invalidSignInBody}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": [],
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// A seed password has at least 15 characters, so this deliberate value cannot be the seeded password.",
+              "pm.variables.set('invalidSignInBody', JSON.stringify({ email: pm.environment.get('customerAEmail'), password: 'wrong' }));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Wrong password returns 401', () => pm.response.to.have.status(401));",
+              "if (pm.response.code === 401) {",
+              "  pm.test('The code does not identify the failed factor', () => pm.expect(pm.response.json().code).to.eql('INVALID_CREDENTIALS'));",
+              "  pm.collectionVariables.set('invalidCredentialsBody', JSON.stringify(pm.response.json()));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "14. An unknown account returns the same error shape",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "{{webOrigin}}",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/auth/sign-in",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "auth", "sign-in"]
+        },
+        "description": "Requires request 13 for the response comparison. This reserved test address has no seeded account. The test compares status/body, not wall-clock equality.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"email\":\"unknown-account@seatlab.test\",\"password\":\"wrong\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": [],
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('invalidCredentialsBody')) {",
+              "  console.warn('Run request 13 first.');",
+              "  pm.execution.skipRequest();",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Unknown account returns 401', () => pm.response.to.have.status(401));",
+              "if (pm.response.code === 401) {",
+              "  pm.test('Unknown-account and wrong-password responses match', () => {",
+              "    pm.expect(pm.response.json()).to.deep.eql(JSON.parse(pm.collectionVariables.get('invalidCredentialsBody')));",
+              "  });",
+              "}"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
