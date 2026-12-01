@@ -1,0 +1,175 @@
+{
+  "type": "base",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "7f9a84f2-0e34-4622-9323-bb880c0c3c67",
+  "prevIds": [
+    "00000000-0000-0000-0000-000000000000"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_schema",
+      "statementTarget": [
+        "schema",
+        "app"
+      ],
+      "writes": [
+        "s|sch|app",
+        "n|sch|app",
+        "e|sch|app"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "app",
+        "workshops"
+      ],
+      "writes": [
+        "s|tbl|app.workshops",
+        "n|tbl|app.workshops",
+        "e|tbl|app.workshops",
+        "n|rel|app.workshops",
+        "n|type|app.workshops",
+        "n|rel|app.workshops_pkey",
+        "n|rel|app.workshops_slug_key"
+      ],
+      "reads": [
+        "n|sch|app"
+      ]
+    }
+  ],
+  "ddl": [
+    {
+      "name": "app",
+      "entityType": "schemas"
+    },
+    {
+      "schema": "app",
+      "name": "workshops",
+      "isRlsEnabled": false,
+      "entityType": "tables"
+    },
+    {
+      "schema": "app",
+      "table": "workshops",
+      "name": "id",
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "uuidv7()",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "app",
+      "table": "workshops",
+      "name": "slug",
+      "type": "varchar(80)",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "app",
+      "table": "workshops",
+      "name": "title",
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "app",
+      "table": "workshops",
+      "name": "capacity",
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "app",
+      "table": "workshops",
+      "name": "available",
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "app",
+      "table": "workshops",
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "entityType": "columns"
+    },
+    {
+      "schema": "app",
+      "table": "workshops",
+      "name": "workshops_pkey",
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "schema": "app",
+      "table": "workshops",
+      "name": "workshops_slug_key",
+      "nameExplicit": false,
+      "columns": [
+        "slug"
+      ],
+      "nullsNotDistinct": false,
+      "entityType": "uniques"
+    },
+    {
+      "schema": "app",
+      "table": "workshops",
+      "name": "workshops_title_length",
+      "value": "char_length(btrim(\"title\")) between 1 and 200",
+      "entityType": "checks"
+    },
+    {
+      "schema": "app",
+      "table": "workshops",
+      "name": "workshops_capacity_positive",
+      "value": "\"capacity\" > 0",
+      "entityType": "checks"
+    },
+    {
+      "schema": "app",
+      "table": "workshops",
+      "name": "workshops_available_valid",
+      "value": "\"available\" between 0 and \"capacity\"",
+      "entityType": "checks"
+    }
+  ]
+}

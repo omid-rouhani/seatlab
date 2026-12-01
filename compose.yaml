@@ -1,0 +1,26 @@
+name: seatlab-local
+
+services:
+  postgres:
+    image: postgres:18.7
+    environment:
+      POSTGRES_DB: seatlab
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Set POSTGRES_ADMIN_PASSWORD in the root .env file}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+      SEATLAB_MIGRATOR_PASSWORD: ${SEATLAB_MIGRATOR_PASSWORD:?Set SEATLAB_MIGRATOR_PASSWORD in the root .env file}
+      SEATLAB_APP_PASSWORD: ${SEATLAB_APP_PASSWORD:?Set SEATLAB_APP_PASSWORD in the root .env file}
+    ports:
+      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - seatlab_pg_data:/var/lib/postgresql
+      - ./infra/postgres:/seatlab:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  seatlab_pg_data:
