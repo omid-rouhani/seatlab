@@ -49,12 +49,12 @@
   "devDependencies": {
     "@commitlint/cli": "21.3.0",
     "@commitlint/config-conventional": "21.3.0",
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.65.2",
     "@types/node": "24.19.2",
     "@types/pg": "8.23.1",
     "husky": "9.1.7",
     "pg": "8.23.1",
-    "prettier": "3.10.1",
+    "prettier": "3.10.2",
     "typescript": "6.0.3"
   },
   "author": "Omid Rouhani",
